@@ -20,9 +20,10 @@
   "conventions": {
     "language": "typescript",
     "componentFolders": "src/{components,pages,layouts}/**",
-    "sharedHooks": "src/hooks/**",
-    "apiLayer": "src/services/api/**",
-    "contractTypes": "src/types/**",
+    "sharedHooks": "**/src/hooks/**",
+    "apiLayer": "**/services/api/**",
+    "contractTypes": "**/src/types/**",
+    "sourceRoots": [".", "packages/shared/src"],
     "testFolder": "__tests__",
     "pathAliases": {
       "@": "src"
