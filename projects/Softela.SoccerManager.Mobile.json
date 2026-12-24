@@ -1,0 +1,61 @@
+{
+  "$schema": "../core/schema/project.schema.json",
+  "id": "Softela.SoccerManager.Mobile",
+  "stack": "frontend",
+
+  "match": {
+    "remotes": ["*/Softela.SoccerManager.Mobile"],
+    "paths": ["Softela.SoccerManager.Mobile", "SoccerManager.Mobile"]
+  },
+
+  "baseBranches": ["main"],
+  "releaseBranchPattern": "^releases/",
+
+  "branchNaming": {
+    "pattern": "^(feature|bugfix|fix|hotfix)/((task|ticket)[_-])?[A-Za-z0-9][\\w.-]*$",
+    "action": "ask",
+    "preferred": "feature/short-description"
+  },
+
+  "protectedPaths": [
+    {
+      "path": "**/*.{jks,keystore,p12,p8,mobileprovision}",
+      "action": "ask",
+      "reason": "an Android keystore or an iOS certificate, provisioning profile or store key signs and publishes the app, and a lost one cannot be replaced; EAS keeps the signing credentials, so none belongs in the repository"
+    },
+    {
+      "path": "**/{google-services.json,GoogleService-Info.plist}",
+      "action": "ask",
+      "reason": "the Firebase client configuration for push notifications names the cloud project and carries its API key; a build gets it as an EAS file variable, not as a tracked file"
+    },
+    {
+      "path": "**/*service-account*.json",
+      "action": "ask",
+      "reason": "a Google service-account key (store submission, Firebase admin) is a private credential"
+    }
+  ],
+
+  "commands": {
+    "forbidden": [
+      {
+        "pattern": "(?:\\S*[\\\\/])?\\beas(?:\\.cmd|-cli(?:@\\S+)?)?\\s+(?:build|submit|update(?::(?:republish|rollback|roll-back-to-embedded|edit|delete))?)",
+        "action": "ask",
+        "reason": "eas build spends the cloud build quota and uploads the source, eas submit sends a build to the app stores and eas update ships code straight to installed apps; each runs from the pipeline or on the developer's own say-so"
+      }
+    ]
+  },
+
+  "conventions": {
+    "language": "typescript",
+    "componentFolders": "src/{components,screens}/**",
+    "sharedHooks": "src/hooks/**",
+    "apiLayer": "**/services/api/**",
+    "contractTypes": "src/types/**",
+    "sourceRoots": ["src", "node_modules/@panche-trifunov-softela/sm-shared/src"],
+    "testFolder": "__tests__",
+    "pathAliases": {
+      "@": "src",
+      "@/assets": "assets"
+    }
+  }
+}
