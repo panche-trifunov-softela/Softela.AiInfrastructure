@@ -75,8 +75,16 @@ const AGENTS = ["claude", "codex"];
  * repository facts and defaults are rendered from `projects/` by
  * construction, so a new project costs roughly five lines and a new default
  * protected path roughly four; the headroom left is about one project.
+ *
+ * Raised from 470 when `Softela.SoccerManager.Mobile` got its project
+ * config. A repository that carries three protected paths and a longer
+ * command pattern costs about twenty lines, far more than the five above,
+ * because every reason wraps to several lines; the per-repository search
+ * line adds one or two more to each repository whose source roots differ
+ * from the preset's. The headroom left is only a few lines, less than one
+ * more such project.
  */
-const MAX_BODY_LINES = 470;
+const MAX_BODY_LINES = 500;
 
 /**
  * The column this module wraps generated prose to — matching the width
@@ -218,14 +226,43 @@ function readProjectConfigs() {
 }
 
 /**
+ * Reads the source roots the frontend preset names — the list
+ * {@link buildReuseSection} prints for every frontend repository, so a
+ * project that differs from it is the one that needs saying again.
+ *
+ * @returns {string[]} The preset's `conventions.sourceRoots`; empty when the
+ * preset cannot be read, which makes every project's own roots print.
+ */
+function readPresetSourceRoots() {
+  const frontend = readJson(path.join(paths.repoRoot(), "projects", "_presets", "frontend.json"));
+  const roots = frontend && frontend.conventions && frontend.conventions.sourceRoots;
+  return Array.isArray(roots) ? roots : [];
+}
+
+/**
+ * Whether two lists hold the same strings in the same order.
+ *
+ * @param {string[]} a The first list.
+ * @param {string[]} b The second list.
+ * @returns {boolean} `true` when both have the same length and items.
+ */
+function sameList(a, b) {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
+}
+
+/**
  * Builds the bullet lines describing one project's own concrete, agreed
  * facts — every field is read straight off that project's own committed
  * config, never re-typed as prose that could fall out of sync with it.
  *
  * @param {object} config One `projects/<Id>.json`, already parsed.
+ * @param {string[]} [presetSourceRoots] The source roots the general "reuse
+ * before writing" text already names; defaults to the frontend preset's own.
+ * A config whose `conventions.sourceRoots` equals this list prints no search
+ * bullet, because the general text already says it.
  * @returns {string[]} Zero or more bullet lines, each already prefixed `- `.
  */
-function projectFactLines(config) {
+function projectFactLines(config, presetSourceRoots = readPresetSourceRoots()) {
   const lines = [];
 
   if (Array.isArray(config.baseBranches) && config.baseBranches.length) {
@@ -234,6 +271,12 @@ function projectFactLines(config) {
   if (config.branchNaming && config.branchNaming.preferred) {
     lines.push(item("- ", `Branch names look like \`${config.branchNaming.preferred}\`.`));
   }
+
+  const roots = config.conventions && config.conventions.sourceRoots;
+  if (Array.isArray(roots) && roots.length && !sameList(roots, presetSourceRoots)) {
+    lines.push(item("- ", `Search these folders before writing something new: ${roots.map((r) => `\`${r}\``).join(", ")}.`));
+  }
+
   if (config.commands && config.commands.typecheck && config.commands.typecheck.fix) {
     const reason = config.commands.typecheck.reason ? ` — ${config.commands.typecheck.reason}` : "";
     lines.push(item("- ", `Typecheck: run \`${config.commands.typecheck.fix}\`${reason}.`));
@@ -374,7 +417,7 @@ function buildReuseSection() {
 
   const locations = [
     fc.sourceRoots && fc.sourceRoots.length
-      ? `\`${fc.sourceRoots.join("`, `")}\` (every source root a frontend project scans)`
+      ? `\`${fc.sourceRoots.join("`, `")}\` (the default root; a repository's own section below may differ)`
       : null,
     fc.sharedHooks ? `\`${fc.sharedHooks}\` for a hook reused by more than one component` : null,
     fc.componentFolders ? `\`${fc.componentFolders}\` for a component already solving this` : null,
@@ -1059,6 +1102,7 @@ module.exports = {
   MAX_BODY_LINES,
   tierNames,
   readProjectConfigs,
+  projectFactLines,
   buildAuthoritySection,
   buildMemorySection,
   buildAnalyzeFirstSection,

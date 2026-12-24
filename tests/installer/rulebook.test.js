@@ -57,7 +57,29 @@ function ruleLineOf(body, ruleId) {
   return flatten(lines.slice(start, end).join("\n"));
 }
 
-suite("installer/rulebook", ({ test, eq, ok, fakeHome }) => {
+/**
+ * Extracts one repository's subsection from the "Concrete facts" part of a
+ * generated body: its `###` heading up to the next heading or the closing
+ * paragraph.
+ *
+ * @param {string} body The generated rulebook body.
+ * @param {string} heading The heading text after `### `, e.g.
+ * `"Softela.SoccerManager.Mobile (frontend)"`.
+ * @returns {string | null} The subsection flattened to one line, or `null`
+ * when no such heading exists.
+ */
+function projectSectionOf(body, heading) {
+  const lines = body.split("\n");
+  const start = lines.findIndex((l) => l === `### ${heading}`);
+  if (start === -1) return null;
+
+  let end = start + 1;
+  while (end < lines.length && !lines[end].startsWith("### ") && !lines[end].startsWith("Everything below")) end++;
+
+  return flatten(lines.slice(start, end).join("\n"));
+}
+
+suite("installer/rulebook", ({ test, eq, ok, deepEq, fakeHome }) => {
   test("the registry actually has rules to check against — a regression guard for the fixture itself", () => {
     ok(REGISTERED_RULES.length > 20, `expected a substantial rule registry, got ${REGISTERED_RULES.length}`);
   });
@@ -196,6 +218,35 @@ suite("installer/rulebook", ({ test, eq, ok, fakeHome }) => {
         .find((l) => l.startsWith(`\`${mandatoryRule.id}\` — `));
       ok(line, `expected to find the rendered line for "${mandatoryRule.id}"`);
       ok(!line.includes("silent until"), `"${mandatoryRule.id}" declares no requiresConfig — its line must not claim one`);
+    });
+
+    test(`[${agent}] the web UI and Mobile sections name the folders to search, read from their own configs`, () => {
+      const body = rulebook.buildRulebookBody(agent);
+      const web = require("../../projects/Softela.SoccerManager.UI.json").conventions.sourceRoots;
+      const mobile = require("../../projects/Softela.SoccerManager.Mobile.json").conventions.sourceRoots;
+      ok(web.length > 1 && mobile.length > 1, "expected both configs to name more than the preset's one root — a regression guard for the fixture itself");
+
+      const search = (roots) => `Search these folders before writing something new: ${roots.map((r) => `\`${r}\``).join(", ")}.`;
+      ok(projectSectionOf(body, "Softela.SoccerManager.UI (frontend)").includes(search(web)), "expected the web UI's roots, in the config's order");
+      ok(projectSectionOf(body, "Softela.SoccerManager.Mobile (frontend)").includes(search(mobile)), "expected the Mobile roots, in the config's order");
+    });
+
+    test(`[${agent}] the Mobile section carries its heading and the eas command bullet`, () => {
+      const body = rulebook.buildRulebookBody(agent);
+      const mobile = require("../../projects/Softela.SoccerManager.Mobile.json");
+      const section = projectSectionOf(body, "Softela.SoccerManager.Mobile (frontend)");
+      ok(section, "expected a Mobile heading under the concrete facts");
+      ok(section.includes(`Never run a command matching \`${mobile.commands.forbidden[0].pattern}\` (ask)`), "expected the eas bullet, with its pattern read from the config");
+      for (const entry of mobile.protectedPaths) {
+        ok(section.includes(`\`${entry.path}\` is protected (ask)`), `expected the protected path "${entry.path}" in the Mobile section`);
+      }
+    });
+
+    test(`[${agent}] the default repository's facts carry no search bullet — its config names no source roots`, () => {
+      const body = rulebook.buildRulebookBody(agent);
+      ok(body.includes("Everything below applies to"), "expected the closing-facts paragraph — without it the slice below checks nothing");
+      const closing = body.slice(body.indexOf("Everything below applies to"));
+      ok(!closing.includes("Search these folders"), "projects/_default.json declares no sourceRoots, so nothing is printed for it");
     });
 
     test(`[${agent}] the default-repository facts are derived from projects/_default.json itself, including branchNaming and localConfig`, () => {
@@ -351,6 +402,48 @@ suite("installer/rulebook", ({ test, eq, ok, fakeHome }) => {
         `rule "${rule.id}" must appear in both hosts' text identically`,
       );
     }
+  });
+
+  // The search bullet is built by `projectFactLines`, which no host touches, so
+  // these cases run it directly with a made-up config; the cases above show the
+  // real sections carrying it in both hosts' bodies.
+  test("a config whose source roots differ from the preset's gets a search bullet naming them, in order", () => {
+    const lines = rulebook.projectFactLines({ baseBranches: ["main"], conventions: { sourceRoots: ["b", "packages/a/src"] } }, ["src"]);
+    const bullet = flatten(lines.join("\n"));
+    ok(bullet.includes("- Search these folders before writing something new: `b`, `packages/a/src`."), `got: ${bullet}`);
+  });
+
+  test("the search bullet comes directly after the branch names bullet", () => {
+    const lines = rulebook.projectFactLines(
+      { baseBranches: ["main"], branchNaming: { preferred: "feature/x" }, conventions: { sourceRoots: ["lib"] } },
+      ["src"],
+    );
+    eq(lines.length, 3);
+    ok(lines[0].startsWith("- Base branch"), `got: ${lines[0]}`);
+    ok(lines[1].startsWith("- Branch names look like"), `got: ${lines[1]}`);
+    ok(lines[2].startsWith("- Search these folders"), `got: ${lines[2]}`);
+  });
+
+  test("a config with the preset's own source roots, or with none, prints no search bullet", () => {
+    for (const conventions of [{ sourceRoots: ["src"] }, { sourceRoots: [] }, {}, undefined]) {
+      const lines = rulebook.projectFactLines({ baseBranches: ["main"], conventions }, ["src"]);
+      ok(!lines.join("\n").includes("Search these folders"), `unexpected bullet for ${JSON.stringify(conventions)}`);
+    }
+  });
+
+  test("the same roots in another order are not the preset's list, so they print", () => {
+    const lines = rulebook.projectFactLines({ conventions: { sourceRoots: ["b", "a"] } }, ["a", "b"]);
+    ok(lines.join("\n").includes("`b`, `a`"), `got: ${lines.join("\n")}`);
+  });
+
+  // Called without the second argument, so the preset is read from disk: were
+  // that read to fail, every repository would print a redundant search bullet.
+  test("a config with exactly the frontend preset's own roots prints no search bullet when the preset is read from disk", () => {
+    const presetRoots = require("../../projects/_presets/frontend.json").conventions.sourceRoots;
+    ok(Array.isArray(presetRoots) && presetRoots.length > 0, "the frontend preset must name its source roots");
+
+    const lines = rulebook.projectFactLines({ baseBranches: ["main"], conventions: { sourceRoots: presetRoots.slice() } });
+    ok(!lines.join("\n").includes("Search these folders"), `unexpected bullet: ${lines.join("\n")}`);
   });
 
   test("a fresh install writes the base rulebook into both CLAUDE.md and AGENTS.md, including the two conditional sections its default-enabled modules gate", () => {

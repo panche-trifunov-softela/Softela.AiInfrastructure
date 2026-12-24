@@ -218,6 +218,63 @@ suite("lib/project-resolver", ({ test, eq, ok, deepEq, tmpdir, fixture }) => {
     eq(project.id, "by-path");
   });
 
+  /* --------------------------------- the Softela.SoccerManager family */
+
+  /**
+   * Creates a repository in a folder of the given name inside a disposable
+   * directory and resolves it against the shipped projects.
+   *
+   * @param {string} folder The repository's own folder name.
+   * @param {string} [remoteUrl] The `origin` remote to configure, if any.
+   * @returns {string} The resolved project's id.
+   */
+  function resolveCloneNamed(folder, remoteUrl) {
+    const repoDir = path.join(tmpdir(), folder);
+    fs.mkdirSync(repoDir);
+    initRepo(repoDir, remoteUrl);
+    return resolveProject(repoDir, { projectsDir: REAL_PROJECTS_DIR }).id;
+  }
+
+  // Cases 1 to 3 are proofs: against a projects folder without the Mobile
+  // file every one of them resolves to `_default`.
+  test("proof: the mobile repository resolves by its https remote", () => {
+    eq(resolveCloneNamed("any-folder", "https://github.com/someone/Softela.SoccerManager.Mobile.git"), "Softela.SoccerManager.Mobile");
+  });
+
+  test("proof: the mobile repository resolves by an ssh remote, in any letter case", () => {
+    eq(resolveCloneNamed("any-folder", "git@github.com:someone/Softela.SoccerManager.Mobile.git"), "Softela.SoccerManager.Mobile");
+    eq(resolveCloneNamed("any-folder", "https://github.com/someone/softela.soccermanager.mobile"), "Softela.SoccerManager.Mobile");
+  });
+
+  test("proof: the mobile repository resolves by its folder name when it has no remote yet", () => {
+    eq(resolveCloneNamed("Softela.SoccerManager.Mobile"), "Softela.SoccerManager.Mobile");
+    eq(resolveCloneNamed("SoccerManager.Mobile"), "Softela.SoccerManager.Mobile");
+  });
+
+  // Cases 4 and 5 are pins: the answer is the same with and without the file.
+  test("pin: the neighbouring SoccerManager repositories keep their own project", () => {
+    for (const [folder, remote, id] of [
+      ["x", "https://github.com/someone/Softela.SoccerManager.UI.git", "Softela.SoccerManager.UI"],
+      ["x", "https://github.com/someone/Softela.SoccerManager.Generator.git", "Softela.SoccerManager.Generator"],
+      ["x", "https://github.com/someone/Softela.SoccerManager.git", "Softela.SoccerManager"],
+      ["Softela.SoccerManager.UI", undefined, "Softela.SoccerManager.UI"],
+      ["Softela.SoccerManager.Generator", undefined, "Softela.SoccerManager.Generator"],
+      ["SoccerManager", undefined, "Softela.SoccerManager"],
+    ]) {
+      eq(resolveCloneNamed(folder, remote), id, `${folder} ${remote || "(no remote)"}`);
+    }
+  });
+
+  test("pin: a repository whose name only starts like the mobile one falls back to _default", () => {
+    for (const [folder, remote] of [
+      ["x", "https://github.com/someone/Softela.SoccerManager.Mobile2.git"],
+      ["x", "https://github.com/someone/Softela.SoccerManager.MobileApp.git"],
+      ["Softela.SoccerManager.Mobile.Backup", undefined],
+    ]) {
+      eq(resolveCloneNamed(folder, remote), "_default", `${folder} ${remote || "(no remote)"}`);
+    }
+  });
+
   test("an unreadable projects directory yields the minimal safe default", () => {
     const dir = tmpdir();
     initRepo(dir, "https://github.com/someone/unrelated-repo.git");
